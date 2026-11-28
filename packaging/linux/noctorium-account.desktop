@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
 Name=Noctorium Account
-GenericName=Listening statistics
+GenericName=Account settings
 Comment=Your Noctorium account: picture, name, password, two-step and scrobbling
 Exec=noctorium-account
 Icon=noctorium-account
 Terminal=false
 Categories=AudioVideo;Audio;
-Keywords=music;statistics;stats;listening;streak;noctorium;
+Keywords=account;profile;password;two-step;scrobbling;noctorium;
 StartupWMClass=noctorium-account
