@@ -1,0 +1,9 @@
+/target/
+/dist/
+*.partial
+
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+build-render/

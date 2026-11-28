@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Noctorium Account
+GenericName=Listening statistics
+Comment=Your Noctorium listening statistics
+Exec=noctorium-account
+Icon=noctorium-account
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=music;statistics;stats;listening;streak;noctorium;
+StartupWMClass=noctorium-account
