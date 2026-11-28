@@ -2,7 +2,7 @@
 Type=Application
 Name=Noctorium Account
 GenericName=Listening statistics
-Comment=Your Noctorium listening statistics
+Comment=Your Noctorium account: picture, name, password, two-step and scrobbling
 Exec=noctorium-account
 Icon=noctorium-account
 Terminal=false

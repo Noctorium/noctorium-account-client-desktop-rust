@@ -13,7 +13,7 @@
 	<key>CFBundleIconFile</key>
 	<string>noctorium-account</string>
 	<key>CFBundleIdentifier</key>
-	<string>app.noctorium.stats</string>
+	<string>app.noctorium.account</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundlePackageType</key>
