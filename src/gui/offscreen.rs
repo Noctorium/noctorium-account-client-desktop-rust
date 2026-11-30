@@ -239,9 +239,13 @@ fn signed_in(ctx: &egui::Context) -> App {
     );
     let user = serde_json::json!({
         "id": 7, "email": "robin@example.test", "displayName": "Robin Vale", "avatarUrl": null, "hasPassword": true,
-        "twoStep": { "totp": true, "telegram": false }, "linked": { "discord": true, "telegram": false }
+        "twoStep": { "totp": true, "telegram": false }, "linked": { "discord": true, "telegram": false },
+        "username": "robin", "private": false, "people": { "friends": 1, "followers": 2, "following": 1 }
     });
     app.called(ctx, Purpose::Me, Ok(serde_json::json!({ "user": user })));
+    app.act(Action::ShowPeople(List::Followers));
+    let person = |username: &str, name: &str, friends: bool| serde_json::json!({ "username": username, "name": name, "private": true, "following": friends, "followsYou": true, "friends": friends });
+    app.called(ctx, Purpose::People(1), Ok(serde_json::json!({ "people": [person("bo", "Bo Marsh", true), person("ivy.k", "Ivy Kestrel", false)] })));
     app.called(ctx, Purpose::Scrobblers, Ok(serde_json::json!({ "lastfm": { "username": "robinvale", "sessionKey": "k" }, "listenbrainz": null })));
     app
 }
@@ -249,13 +253,16 @@ fn signed_in(ctx: &egui::Context) -> App {
 #[test]
 fn the_account_page_lays_out_every_card() {
     let mut app = None;
-    let picture = render(egui::vec2(820.0, 2000.0), 1.0, false, |ctx| {
+    let picture = render(egui::vec2(820.0, 2400.0), 1.0, false, |ctx| {
         app.get_or_insert_with(|| signed_in(ctx)).ui(ctx);
         true
     });
     for words in [
         "Robin Vale",
         "Profile",
+        "Followers 2",
+        "@bo · Friends",
+        "Follow back",
         "Two-step verification",
         "Scrobbling",
         "Linked as robinvale",
@@ -274,7 +281,7 @@ fn the_account_page_drawn() {
         .unwrap_or_else(|| std::env::temp_dir().join("noctorium-account-render"));
     std::fs::create_dir_all(&folder).unwrap();
     let mut app = None;
-    let picture = render(egui::vec2(820.0, 1900.0), 1.0, true, |ctx| {
+    let picture = render(egui::vec2(820.0, 2300.0), 1.0, true, |ctx| {
         app.get_or_insert_with(|| signed_in(ctx)).ui(ctx);
         true
     });
