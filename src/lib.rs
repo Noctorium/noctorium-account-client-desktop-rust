@@ -5,6 +5,7 @@
 
 pub mod api;
 pub mod gui;
+pub mod people;
 pub mod picture;
 pub mod store;
 pub mod update;

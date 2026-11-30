@@ -13,6 +13,7 @@ pub mod theme;
 mod offscreen;
 
 use crate::api::{self, Client, Problem, Session, User};
+use crate::people::{self, List, People, Person};
 use crate::store::{self, Kept, Places, Settings};
 use crate::update::{self, Newer};
 use eframe::egui;
@@ -116,6 +117,22 @@ pub enum Purpose {
     Delete,
     /// The picture's dialog closed with nothing chosen.
     Picked,
+    /// People: a search or a list, the asking numbered.
+    People(u64),
+    /// Somebody's profile, to open.
+    Person,
+    /// Somebody, as they are after being followed or not.
+    Acted,
+}
+
+impl Purpose {
+    /// Only reading, so nothing else waits for it.
+    fn quiet(self) -> bool {
+        matches!(
+            self,
+            Purpose::Me | Purpose::Scrobblers | Purpose::People(_) | Purpose::Person
+        )
+    }
 }
 
 /// Something to do away from the window.
@@ -235,6 +252,12 @@ pub struct Profile {
     pub strict: bool,
     pub discord: bool,
     pub telegram: bool,
+    /// What people find the account by; none from a service from before usernames.
+    pub username: Option<String>,
+    /// Private: the rest of the profile is for friends.
+    pub private: bool,
+    /// Friends, followers, following.
+    pub people: [i64; 3],
 }
 
 impl Profile {
@@ -248,6 +271,10 @@ impl Profile {
             strict: flag("twoStep", "strict"),
             discord: flag("linked", "discord"),
             telegram: flag("linked", "telegram"),
+            username: user["username"].as_str().map(str::to_string),
+            private: user["private"].as_bool().unwrap_or(false),
+            people: ["friends", "followers", "following"]
+                .map(|of| user["people"][of].as_i64().unwrap_or(0)),
         }
     }
 
@@ -261,6 +288,8 @@ impl Profile {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Typed {
     pub name: String,
+    /// A new username; none while nothing has been typed over the one there is.
+    pub username: Option<String>,
     pub email: String,
     pub password: String,
     pub confirm: String,
@@ -279,6 +308,7 @@ pub struct Board {
     pub user: Option<User>,
     pub profile: Option<Profile>,
     pub scrobblers: Option<Value>,
+    pub people: People,
     pub typed: Typed,
     /// A change on its way.
     pub busy: bool,
@@ -316,6 +346,13 @@ pub enum Action {
     /// Choosing a picture from a file, for the profile.
     ChoosePicture,
     LinkListenBrainz,
+    /// Looks for what is typed, or shows one of the person's own lists.
+    FindPeople,
+    ShowPeople(List),
+    /// Somebody's profile, opened or (with none) closed.
+    OpenPerson(Option<String>),
+    /// `follow`, `unfollow` or `remove`.
+    ActOnPerson(String, &'static str),
     Unlink(&'static str),
     Said(String, bool),
 }
@@ -523,7 +560,7 @@ impl App {
         let Screen::Board(board) = &mut self.screen else {
             return;
         };
-        if purpose != Purpose::Me && purpose != Purpose::Scrobblers {
+        if !purpose.quiet() {
             board.busy = true;
             board.said = None;
         }
@@ -544,6 +581,20 @@ impl App {
         self.call("GET", "/api/scrobblers", None, None, Purpose::Scrobblers);
     }
 
+    /// Asks for whatever People is to show.
+    fn load_people(&mut self) {
+        let Screen::Board(board) = &mut self.screen else {
+            return;
+        };
+        let people = &mut board.people;
+        people.id += 1;
+        people.loading = true;
+        people.opened = None;
+        people.found.clear();
+        let (path, id) = (people.path(), people.id);
+        self.call("GET", &path, None, None, Purpose::People(id));
+    }
+
     /// Opens the account page for [token], and reads the account.
     fn open_board(&mut self, token: String, user: Option<User>, kept_note: Option<String>) {
         self.epoch += 1;
@@ -556,6 +607,7 @@ impl App {
             user,
             profile: None,
             scrobblers: None,
+            people: People::default(),
             typed: Typed {
                 name,
                 ..Typed::default()
@@ -610,6 +662,9 @@ impl App {
             Err(Problem::SignedOut) => return self.sign_out(Some(Problem::SignedOut.message())),
             Err(problem) => {
                 if let Screen::Board(board) = &mut self.screen {
+                    if matches!(purpose, Purpose::People(_)) {
+                        board.people.loading = false;
+                    }
                     if purpose != Purpose::Me && purpose != Purpose::Scrobblers {
                         board.busy = false;
                         board.said = Some((problem.message(), true));
@@ -661,6 +716,34 @@ impl App {
                 }
                 return;
             }
+            Purpose::People(id) => {
+                if let Screen::Board(board) = &mut self.screen {
+                    if id == board.people.id {
+                        board.people.loading = false;
+                        board.people.found =
+                            serde_json::from_value(answer["people"].clone()).unwrap_or_default();
+                    }
+                }
+                return;
+            }
+            Purpose::Person | Purpose::Acted => {
+                if let Screen::Board(board) = &mut self.screen {
+                    if let Ok(person) = serde_json::from_value::<Person>(answer["person"].clone()) {
+                        if purpose == Purpose::Person {
+                            board.people.opened = Some(person);
+                        } else {
+                            board.people.replace(person);
+                        }
+                    }
+                    if purpose == Purpose::Person {
+                        return;
+                    }
+                    board.busy = false;
+                }
+                // For how many there are now.
+                self.call("GET", "/api/auth/me", None, None, Purpose::Me);
+                return;
+            }
             Purpose::TotpStart => {
                 if let Screen::Board(board) = &mut self.screen {
                     let qr = answer["qr"].as_str().and_then(qr_texture).map(|image| {
@@ -689,6 +772,7 @@ impl App {
             board.busy = false;
             board.said = Some(("Done.".into(), false));
             let typed = &mut board.typed;
+            typed.username = None;
             typed.password.clear();
             typed.confirm.clear();
             typed.current.clear();
@@ -876,6 +960,34 @@ impl App {
                     Purpose::Change,
                 );
             }
+            Action::FindPeople => {
+                if let Screen::Board(board) = &mut self.screen {
+                    board.people.query = board.people.typed.clone();
+                    self.load_people();
+                }
+            }
+            Action::ShowPeople(list) => {
+                if let Screen::Board(board) = &mut self.screen {
+                    board.people.query.clear();
+                    board.people.typed.clear();
+                    board.people.list = list;
+                    self.load_people();
+                }
+            }
+            Action::OpenPerson(None) => {
+                if let Screen::Board(board) = &mut self.screen {
+                    board.people.opened = None;
+                }
+            }
+            Action::OpenPerson(Some(username)) => {
+                let path = people::person_path(&username);
+                self.call("GET", &path, None, None, Purpose::Person);
+            }
+            Action::ActOnPerson(username, action) => {
+                let path = people::person_path(&username);
+                let body = json!({ "action": action });
+                self.call("POST", &path, Some(body), None, Purpose::Acted);
+            }
             Action::Unlink(site) => self.call(
                 "DELETE",
                 &format!("/api/scrobblers/{site}"),
@@ -998,6 +1110,48 @@ impl eframe::App for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn people_are_found_and_followed() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.board_mut().unwrap().people.typed = "bo".into();
+        app.act(Action::FindPeople);
+        let bo = |friends: bool| json!({ "username": "bo", "name": "Bo", "private": true, "following": friends, "followsYou": true, "friends": friends });
+        // An older asking's answer is let go.
+        app.called(
+            &ctx,
+            Purpose::People(0),
+            Ok(json!({ "people": [bo(true)] })),
+        );
+        assert!(app.board_mut().unwrap().people.found.is_empty());
+        app.called(
+            &ctx,
+            Purpose::People(1),
+            Ok(json!({ "people": [bo(false)] })),
+        );
+        assert_eq!(
+            app.board_mut().unwrap().people.found[0].line(),
+            "@bo · Follows you"
+        );
+        app.act(Action::ActOnPerson("bo".into(), "follow"));
+        assert!(app.board_mut().unwrap().busy);
+        app.called(&ctx, Purpose::Acted, Ok(json!({ "person": bo(true) })));
+        let board = app.board_mut().unwrap();
+        assert!(!board.busy && board.people.found[0].friends);
+        let asked: Vec<&str> = app
+            .jobs()
+            .iter()
+            .filter_map(|job| match job {
+                Job::Call { path, .. } => Some(path.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            asked.ends_with(&["/api/people?q=bo", "/api/people/bo", "/api/auth/me"]),
+            "{asked:?}"
+        );
+    }
 
     fn app() -> App {
         let ctx = egui::Context::default();

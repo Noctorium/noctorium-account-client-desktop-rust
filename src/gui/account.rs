@@ -3,6 +3,7 @@
 
 use super::theme::{self, card, card_title, primary, secondary, FAINT, SUBTEXT, TEXT};
 use super::{Action, App, Board, Profile};
+use crate::people::{List, Person};
 use eframe::egui::{self, RichText, Ui};
 use serde_json::json;
 
@@ -48,6 +49,9 @@ pub fn show(ui: &mut Ui, app: &mut App, actions: &mut Vec<Action>) {
                     return;
                 };
                 section(ui, |ui| profile_card(ui, board, &profile, actions));
+                if let Some(username) = &profile.username {
+                    section(ui, |ui| people_card(ui, board, &profile, username, actions));
+                }
                 section(ui, |ui| two_step_card(ui, board, &profile, actions));
                 section(ui, |ui| scrobbling_card(ui, board, actions));
                 section(ui, |ui| delete_card(ui, board, &profile, actions));
@@ -137,6 +141,136 @@ fn code_or_none(code: &str) -> serde_json::Value {
     } else {
         json!(code)
     }
+}
+
+/// The username and whether the profile is public, and finding and following others. Two people who follow each other
+/// are friends.
+fn people_card(
+    ui: &mut Ui,
+    board: &mut Board,
+    profile: &Profile,
+    username: &str,
+    actions: &mut Vec<Action>,
+) {
+    card_title(ui, "People", None);
+    let busy = board.busy;
+    if board.people.id == 0 {
+        actions.push(Action::ShowPeople(List::Friends));
+    }
+
+    let typed = board
+        .typed
+        .username
+        .get_or_insert_with(|| username.to_string());
+    field(ui, "Username", typed, false);
+    let wanted = typed.trim().to_string();
+    let ready = !busy && !wanted.is_empty() && wanted != username;
+    if primary(ui, "Save username", 160.0, ready).clicked() {
+        actions.push(Action::Profile("username", json!({ "username": wanted })));
+    }
+    ui.add_space(8.0);
+    let mut private = profile.private;
+    let words = if private {
+        "Only friends see the rest of your profile. People can still find you."
+    } else {
+        "Public: everyone on Noctorium sees your profile."
+    };
+    let switch = egui::Checkbox::new(&mut private, "Private profile");
+    if ui.add_enabled(!busy, switch).changed() {
+        actions.push(Action::Profile("privacy", json!({ "private": private })));
+    }
+    ui.label(RichText::new(words).font(theme::regular(12.5)).color(FAINT));
+    ui.add_space(12.0);
+
+    let people = &mut board.people;
+    ui.label(
+        RichText::new("Find people by username or name")
+            .font(theme::regular(12.5))
+            .color(FAINT),
+    );
+    ui.horizontal(|ui| {
+        let width = (ui.available_width() - 80.0).max(120.0);
+        let typing = ui.add(egui::TextEdit::singleline(&mut people.typed).desired_width(width));
+        let enter = typing.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if secondary(ui, "Find").clicked() || enter {
+            actions.push(Action::FindPeople);
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        for (list, count) in List::ALL.into_iter().zip(profile.people) {
+            let chosen = !people.searching() && people.list == list;
+            let label = format!("{} {count}", list.label());
+            if ui.selectable_label(chosen, label).clicked() {
+                actions.push(Action::ShowPeople(list));
+            }
+        }
+        if people.loading {
+            ui.add(egui::Spinner::new().color(theme::ACCENT));
+        }
+    });
+    ui.add_space(6.0);
+    if let Some(person) = &people.opened {
+        person_row(ui, person, true, busy, actions);
+        ui.separator();
+    }
+    for person in &people.found {
+        person_row(ui, person, false, busy, actions);
+    }
+    if people.found.is_empty() && people.id > 0 && !people.loading {
+        ui.label(
+            RichText::new(people.nobody())
+                .font(theme::regular(13.0))
+                .color(FAINT),
+        );
+    }
+}
+
+fn person_row(ui: &mut Ui, person: &Person, opened: bool, busy: bool, actions: &mut Vec<Action>) {
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            let name = RichText::new(&person.name)
+                .font(theme::semibold(14.0))
+                .color(TEXT);
+            let name = egui::Label::new(name).sense(egui::Sense::click());
+            if ui
+                .add(name)
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                actions.push(Action::OpenPerson(
+                    (!opened).then(|| person.username.clone()),
+                ));
+            }
+            let about = person.about();
+            for words in [person.line(), about] {
+                if !words.is_empty() {
+                    ui.label(
+                        RichText::new(words)
+                            .font(theme::regular(12.5))
+                            .color(SUBTEXT),
+                    );
+                }
+            }
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let mut act = |action| {
+                if !busy {
+                    actions.push(Action::ActOnPerson(person.username.clone(), action));
+                }
+            };
+            if secondary(ui, person.follow_label()).clicked() {
+                act(if person.following {
+                    "unfollow"
+                } else {
+                    "follow"
+                });
+            }
+            if person.follows_you && secondary(ui, "Remove follower").clicked() {
+                act("remove");
+            }
+        });
+    });
+    ui.add_space(6.0);
 }
 
 fn profile_card(ui: &mut Ui, board: &mut Board, profile: &Profile, actions: &mut Vec<Action>) {
