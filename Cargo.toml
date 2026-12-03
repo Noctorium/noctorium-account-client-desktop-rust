@@ -1,6 +1,6 @@
 [package]
 name = "noctorium-account"
-version = "0.50.0"
+version = "0.52.0"
 edition = "2021"
 # keyring's floor; eframe's is 1.85.
 rust-version = "1.88"
