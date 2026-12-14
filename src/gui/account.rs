@@ -14,6 +14,7 @@ pub fn show(ui: &mut Ui, app: &mut App, actions: &mut Vec<Action>) {
     let service = app.service.clone();
     let newer = app.newer.clone();
     let mark = app.mark().clone();
+    let mut classic = app.settings.classic_icon;
     let Some(board) = app.board_mut() else { return };
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
@@ -55,6 +56,15 @@ pub fn show(ui: &mut Ui, app: &mut App, actions: &mut Vec<Action>) {
                 section(ui, |ui| two_step_card(ui, board, &profile, actions));
                 section(ui, |ui| scrobbling_card(ui, board, actions));
                 section(ui, |ui| delete_card(ui, board, &profile, actions));
+                section(ui, |ui| {
+                    let switch = egui::Checkbox::new(
+                        &mut classic,
+                        "Classic app icon: the winged picture, instead of the new purple drawing",
+                    );
+                    if ui.add(switch).changed() {
+                        actions.push(Action::AppIcon(classic));
+                    }
+                });
                 ui.add_space(8.0);
                 super::sign_in::about(ui, &service, newer.as_ref());
                 ui.add_space(24.0);

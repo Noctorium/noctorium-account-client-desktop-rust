@@ -166,6 +166,8 @@ pub struct Settings {
     /// Who is signed in, and to which service, so the window can name them before the service answers.
     pub user: Option<User>,
     pub service: String,
+    /// The classic winged picture as the window's icon and mark, instead of the new drawing.
+    pub classic_icon: bool,
 }
 
 impl Settings {

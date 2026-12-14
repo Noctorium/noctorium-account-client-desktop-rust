@@ -30,6 +30,24 @@ static KEEPING: Mutex<()> = Mutex::new(());
 /// The mark, decoded by the build script into raw pixels.
 const MARK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/mark.rgba"));
 include!(concat!(env!("OUT_DIR"), "/mark.rs"));
+const MARK_CLASSIC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/mark-classic.rgba"));
+
+/// The mark the App icon switch chose: the new drawing, or the classic winged picture.
+fn mark(classic: bool) -> &'static [u8] {
+    if classic {
+        MARK_CLASSIC
+    } else {
+        MARK
+    }
+}
+
+fn window_icon(classic: bool) -> egui::IconData {
+    egui::IconData {
+        rgba: mark(classic).to_vec(),
+        width: MARK_SIDE as u32,
+        height: MARK_SIDE as u32,
+    }
+}
 
 pub const TITLE: &str = "Noctorium Account";
 
@@ -47,11 +65,7 @@ pub fn run() -> Result<(), String> {
             .with_app_id("noctorium-account")
             .with_inner_size([920.0, 820.0])
             .with_min_inner_size([620.0, 540.0])
-            .with_icon(egui::IconData {
-                rgba: MARK.to_vec(),
-                width: MARK_SIDE as u32,
-                height: MARK_SIDE as u32,
-            }),
+            .with_icon(window_icon(start.settings.classic_icon)),
         ..Default::default()
     };
     eframe::run_native(
@@ -330,6 +344,8 @@ pub enum Screen {
 /// What the person asked for, gathered while drawing and done once the frame is drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
+    /// The App icon switch: true for the classic picture.
+    AppIcon(bool),
     Submit,
     SwitchMode(Mode),
     Refresh,
@@ -382,7 +398,10 @@ impl App {
         let (sender, replies) = channel();
         let mark = ctx.load_texture(
             "mark",
-            egui::ColorImage::from_rgba_unmultiplied([MARK_SIDE, MARK_SIDE], MARK),
+            egui::ColorImage::from_rgba_unmultiplied(
+                [MARK_SIDE, MARK_SIDE],
+                mark(start.settings.classic_icon),
+            ),
             egui::TextureOptions::LINEAR,
         );
         let settings = start.settings;
@@ -410,6 +429,20 @@ impl App {
 
     pub fn mark(&self) -> &egui::TextureHandle {
         &self.mark
+    }
+
+    /// The window's icon and the mark drawn in it, and the choice kept for next time.
+    fn set_app_icon(&mut self, ctx: &egui::Context, classic: bool) {
+        self.settings.classic_icon = classic;
+        let _ = self.settings.save(&self.places);
+        self.mark = ctx.load_texture(
+            "mark",
+            egui::ColorImage::from_rgba_unmultiplied([MARK_SIDE, MARK_SIDE], mark(classic)),
+            egui::TextureOptions::LINEAR,
+        );
+        ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(std::sync::Arc::new(
+            window_icon(classic),
+        ))));
     }
 
     /// The jobs asked for so far, when they are being written down rather than done.
@@ -828,6 +861,8 @@ impl App {
 
     fn act(&mut self, action: Action) {
         match action {
+            // Done in [App::set_app_icon], which has the context the window's icon is changed through.
+            Action::AppIcon(_) => {}
             Action::Submit => {
                 let Screen::SignIn(form) = &mut self.screen else {
                     return;
@@ -1021,6 +1056,9 @@ impl App {
                 Screen::Board(_) => account::show(ui, self, &mut actions),
             });
         for action in actions {
+            if let Action::AppIcon(classic) = action {
+                self.set_app_icon(ctx, classic);
+            }
             self.act(action);
         }
     }
