@@ -1,9 +1,8 @@
 //! What is kept between runs: the sign-in, and a few settings.
 //!
 //! The sign-in is a token that opens the account for ninety days, so it goes into the system's own store
-//! for secrets -- Credential Manager, the Keychain, the Secret Service. Not every Linux desktop runs one,
-//! and a box without one is still somebody's computer, so when the store cannot be reached the token goes
-//! into a file only this user can read, and the window says so.
+//! for secrets -- Credential Manager, the Keychain, or, on Linux, a file only this
+//! user can read. Where the system's store cannot be reached it goes into that file too, and the window says so.
 
 use crate::api::{Session, User};
 use serde::{Deserialize, Serialize};
@@ -44,7 +43,8 @@ impl Places {
         Places {
             config,
             cache,
-            keyring: true,
+            // Not on Linux, where the desktop asks for a password to be made up before a keyring takes anything.
+            keyring: !cfg!(target_os = "linux"),
         }
     }
 
@@ -70,7 +70,7 @@ impl Places {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kept {
     Keyring,
-    /// In this file, because the keyring could not be used; why, in words.
+    /// In this file; why the keyring could not be used, in words, or nothing where it is not meant to be.
     File(PathBuf, String),
 }
 
@@ -79,6 +79,7 @@ impl Kept {
     pub fn note(&self) -> Option<String> {
         match self {
             Kept::Keyring => None,
+            Kept::File(_, why) if why.is_empty() => None,
             Kept::File(path, why) => Some(format!(
                 "Your sign-in is kept in {}, readable only by you, because the system's keyring could not be used ({why}).",
                 path.display()
@@ -114,7 +115,7 @@ pub fn load_token(places: &Places, service: &str) -> Option<(String, Kept)> {
         let why = if places.keyring {
             "it could not be reached when you signed in".to_string()
         } else {
-            "NOCTORIUM_ACCOUNT_HOME is set".to_string()
+            String::new()
         };
         (file.token, Kept::File(path, why))
     })
@@ -133,7 +134,7 @@ pub fn save_token(places: &Places, service: &str, token: &str) -> Result<Kept, S
             Err(why) => why,
         }
     } else {
-        "NOCTORIUM_ACCOUNT_HOME is set".to_string()
+        String::new()
     };
     let path = places.token_file();
     let body = serde_json::to_string(&TokenFile {
@@ -254,12 +255,12 @@ mod tests {
     }
 
     #[test]
-    fn without_a_keyring_the_token_is_kept_in_a_file_and_said_so() {
+    fn without_a_keyring_the_token_is_kept_in_a_file() {
         let places = places("token");
         assert_eq!(load_token(&places, "http://localhost:3000"), None);
         let kept = save_token(&places, "http://localhost:3000", "secret-token").unwrap();
         assert!(matches!(&kept, Kept::File(path, _) if path.ends_with("sign-in.json")));
-        assert!(kept.note().unwrap().contains("readable only by you"));
+        assert_eq!(kept.note(), None);
         let (token, again) = load_token(&places, "http://localhost:3000").unwrap();
         assert_eq!(token, "secret-token");
         assert_eq!(again, kept);

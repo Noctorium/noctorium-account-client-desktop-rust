@@ -40,7 +40,7 @@ Some things need the service's own page, so this window links to account.noctori
 
 | | Windows | macOS | Linux |
 | --- | --- | --- | --- |
-| The sign-in | Credential Manager | the login Keychain | the Secret Service (GNOME Keyring, KWallet) |
+| The sign-in | Credential Manager | the login Keychain | `sign-in.json` in the settings folder, readable only by you |
 | Settings | `%APPDATA%\Noctorium Account` | `~/Library/Application Support/Noctorium Account` | `~/.config/noctorium-account` |
 
 If the system's keyring can't be reached, the sign-in is kept in a file only you can read, and the window says so.
