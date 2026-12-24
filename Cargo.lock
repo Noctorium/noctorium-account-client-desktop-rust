@@ -1931,7 +1931,7 @@ dependencies = [
 
 [[package]]
 name = "noctorium-account"
-version = "0.77.3"
+version = "0.78.0"
 dependencies = [
  "chrono",
  "dirs",
